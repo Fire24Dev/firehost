@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <title>FireHOST - Home</title>
+    <script src="https://cdn.jsdelivr.net/npm/pouchdb@8.0.1/dist/pouchdb.min.js"></script>
+    <style>
+        :root { --p: #ff4500; --bg: #0a0a0a; --card: #161616; --text: #e0e0e0; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+        .navbar { background: #111; padding: 0 40px; height: 60px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--p); }
+        .nav-links { display: flex; gap: 20px; }
+        .nav-links a { text-decoration: none; font-weight: bold; color: #888; }
+        .nav-links a.active { color: var(--p); }
+        .container { padding: 40px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 20px; }
+        .card { background: var(--card); border-radius: 10px; padding: 20px; border: 1px solid #222; position: relative; }
+        .dots { position: absolute; top: 10px; right: 15px; cursor: pointer; color: #666; font-weight: bold; }
+        .menu { display: none; position: absolute; right: 10px; top: 35px; background: #333; border-radius: 5px; z-index: 100; box-shadow: 0 5px 15px rgba(0,0,0,0.5); }
+        .menu button { display: block; width: 100%; background: none; border: none; color: white; padding: 10px 20px; cursor: pointer; text-align: left; }
+        .btn { background: var(--p); color: white; border: none; padding: 12px; border-radius: 5px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; }
+        .btn-add { background: #111; border: 2px dashed #333; border-radius: 10px; min-height: 150px; color: #666; cursor: pointer; width: 100%; }
+        .modal-overlay { display: none; position: fixed; top:0; left:0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); justify-content: center; align-items: center; z-index: 1000; }
+        .modal { background: var(--card); padding: 30px; border-radius: 12px; width: 350px; border: 1px solid var(--p); }
+        input { width: 100%; padding: 12px; margin: 10px 0; background: #222; border: 1px solid #333; color: white; border-radius: 5px; box-sizing: border-box; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+
+<div id="authSection" style="display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh;">
+    <div style="background: var(--card); padding: 40px; border-radius: 10px; border: 1px solid #333; width: 300px; text-align: center;">
+        <h1 style="color:var(--p)">FireHOST</h1>
+        <input type="text" id="user" placeholder="Username">
+        <input type="password" id="pass" placeholder="Password">
+        <button class="btn" onclick="handleAuth('login')">ACCEDI</button>
+        <p style="font-size:12px; margin-top:15px; color:#888; cursor:pointer" onclick="handleAuth('register')">Registrati qui</p>
+    </div>
+</div>
+
+<div id="mainSection" class="hidden">
+    <div class="navbar">
+        <div class="nav-links">
+            <h2 style="color:var(--p); margin:0">FireHOST</h2>
+            <a href="index.html" class="active">SERVER</a>
+            <a href="nodi.html">NODI</a>
+        </div>
+        <div id="uDisp" style="font-weight:bold; color:var(--p)"></div>
+    </div>
+    <div class="container">
+        <div class="grid" id="homeGrid"></div>
+    </div>
+</div>
+
+<div id="modalSrv" class="modal-overlay">
+    <div class="modal">
+        <h3>Crea Server</h3>
+        <input type="text" id="srvName" placeholder="Nome Server">
+        <input type="text" id="srvLink" placeholder="Link Server">
+        <button class="btn" onclick="saveServer()">SALVA</button>
+        <button class="btn" style="background:#444; margin-top:10px" onclick="closeModal()">ANNULLA</button>
+    </div>
+</div>
+
+<script>
+    const db = new PouchDB('firehost_v3');
+    let currentUser = sessionStorage.getItem('loggedUser');
+
+    if(currentUser) showDashboard();
+
+    async function handleAuth(type) {
+        const u = document.getElementById('user').value.trim().toLowerCase();
+        const p = document.getElementById('pass').value;
+        if(!u || !p) return alert("Inserisci tutti i dati.");
+        try {
+            if(type === 'register') {
+                await db.put({ _id: 'user:' + u, password: p, myServers: [] });
+                alert("Account creato.");
+            } else {
+                const doc = await db.get('user:' + u);
+                if(doc.password === p) {
+                    sessionStorage.setItem('loggedUser', u);
+                    location.reload();
+                } else alert("Password errata.");
+            }
+        } catch(e) { alert("Errore: " + e.message); }
+    }
+
+    function showDashboard() {
+        document.getElementById('authSection').style.display = 'none';
+        document.getElementById('mainSection').classList.remove('hidden');
+        document.getElementById('uDisp').innerText = currentUser;
+        renderHome();
+    }
+
+    function closeModal() { document.getElementById('modalSrv').style.display='none'; }
+
+    async function saveServer() {
+        const name = document.getElementById('srvName').value;
+        const link = document.getElementById('srvLink').value;
+        if(!name || !link) return alert("Compila tutto");
+        
+        try {
+            const userDoc = await db.get('user:' + currentUser);
+            userDoc.myServers.push({ id: 's' + Date.now(), name, link });
+            await db.put(userDoc);
+            closeModal();
+            renderHome();
+        } catch(e) { alert("Errore salvataggio"); }
+    }
+
+    async function renderHome() {
+        const grid = document.getElementById('homeGrid');
+        grid.innerHTML = '<button class="btn-add" onclick="document.getElementById(\'modalSrv\').style.display=\'flex\'"> >> CREA SERVER << </button>';
+        const userDoc = await db.get('user:' + currentUser);
+        userDoc.myServers.forEach(s => {
+            grid.innerHTML += `<div class="card"><h3>${s.name}</h3><p style="font-size:11px;color:gray">${s.link}</p><a href="${s.link}" target="_blank"><button class="btn" style="background:#222">APRI</button></a></div>`;
+        });
+    }
+</script>
+</body>
+</html>

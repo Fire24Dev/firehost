@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <title>FireHOST - Nodi</title>
+    <script src="https://cdn.jsdelivr.net/npm/pouchdb@8.0.1/dist/pouchdb.min.js"></script>
+    <style>
+        :root { --p: #ff4500; --bg: #0a0a0a; --card: #161616; --text: #e0e0e0; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); margin: 0; }
+        .navbar { background: #111; padding: 0 40px; height: 60px; display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid var(--p); position: sticky; top: 0; z-index: 1000; }
+        .nav-links { display: flex; gap: 25px; align-items: center; }
+        .nav-links a { text-decoration: none; font-weight: bold; color: #888; }
+        .nav-links a.active { color: var(--p); }
+        
+        .container { padding: 40px; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; }
+        
+        /* Card Nodo */
+        .card { background: var(--card); border-radius: 12px; padding: 25px; border: 1px solid #222; position: relative; min-height: 200px; display: flex; flex-direction: column; transition: 0.3s; }
+        .card:hover { border-color: #444; }
+        
+        /* Menu Opzioni */
+        .dots { position: absolute; top: 15px; right: 20px; cursor: pointer; font-size: 22px; color: #666; padding: 5px; line-height: 1; }
+        .menu { display: none; position: absolute; right: 15px; top: 45px; background: #282828; border-radius: 8px; z-index: 100; box-shadow: 0 10px 25px rgba(0,0,0,0.6); border: 1px solid #444; overflow: hidden; }
+        .menu button { display: block; width: 100%; background: none; border: none; color: white; padding: 12px 20px; cursor: pointer; text-align: left; font-size: 14px; }
+        .menu button:hover { background: #383838; }
+
+        .btn { background: var(--p); color: white; border: none; padding: 12px; border-radius: 6px; cursor: pointer; font-weight: bold; width: 100%; margin-top: 10px; }
+        .btn-add { background: #111; border: 2px dashed #333; border-radius: 12px; min-height: 200px; color: #666; cursor: pointer; font-size: 16px; transition: 0.3s; }
+        .btn-add:hover { border-color: var(--p); color: var(--p); }
+
+        /* Lista server nel nodo */
+        .srv-tag { background: #000; display: block; padding: 8px 12px; margin: 6px 0; border-radius: 6px; font-size: 13px; color: var(--p); text-decoration: none; border: 1px solid #222; transition: 0.2s; }
+        .srv-tag:hover { background: #111; border-color: var(--p); }
+        
+        /* Checkbox migliorati */
+        .check-group { background: #000; border: 1px solid #333; border-radius: 8px; padding: 5px; max-height: 180px; overflow-y: auto; margin: 15px 0; }
+        .check-item { display: flex; align-items: center; gap: 12px; padding: 12px; cursor: pointer; border-bottom: 1px solid #111; transition: 0.2s; }
+        .check-item:hover { background: #111; }
+        .check-item input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--p); cursor: pointer; }
+        .check-item span { font-size: 14px; color: #ccc; }
+
+        /* Modali */
+        .modal-overlay { display: none; position: fixed; top:0; left:0; width: 100%; height: 100%; background: rgba(0,0,0,0.9); justify-content: center; align-items: center; z-index: 2000; }
+        .modal { background: var(--card); padding: 30px; border-radius: 15px; width: 400px; border: 1px solid var(--p); box-shadow: 0 0 30px rgba(255, 69, 0, 0.2); }
+        input { width: 100%; padding: 12px; margin: 10px 0; background: #222; border: 1px solid #333; color: white; border-radius: 6px; box-sizing: border-box; }
+        
+        .member-info { font-size: 11px; color: #666; margin-top: auto; padding-top: 15px; border-top: 1px solid #222; }
+    </style>
+</head>
+<body>
+
+<div class="navbar">
+    <div class="nav-links">
+        <h2 style="color:var(--p); margin:0 15px 0 0">FireHOST</h2>
+        <a href="index.html">SERVER</a>
+        <a href="nodi.html" class="active">NODI</a>
+    </div>
+    <div id="uDisp" style="font-weight:bold; color:var(--p)"></div>
+</div>
+
+<div class="container">
+    <div class="grid" id="nodesGrid"></div>
+</div>
+
+<div id="modalNode" class="modal-overlay">
+    <div class="modal">
+        <h3 id="mTitle" style="margin-top:0">Crea Nodo</h3>
+        <input type="text" id="nodeName" placeholder="Nome Nodo">
+        <p style="font-size:12px; color:#888; margin-bottom:5px">Seleziona i server da includere:</p>
+        <div id="srvChecks" class="check-group"></div>
+        <input type="hidden" id="editNodeId">
+        <button class="btn" onclick="saveNode()">SALVA CONFIGURAZIONE</button>
+        <button class="btn" style="background:#333; margin-top:10px" onclick="closeModal()">ANNULLA</button>
+    </div>
+</div>
+
+<div id="modalShare" class="modal-overlay">
+    <div class="modal">
+        <h3>Condividi Nodo</h3>
+        <p style="font-size:13px; color:#888">L'utente vedrà questo nodo nella sua sezione NODI.</p>
+        <input type="text" id="shareTarget" placeholder="Username esatto">
+        <button class="btn" onclick="executeShare()">AGGIUNGI UTENTE</button>
+        <button class="btn" style="background:#333; margin-top:10px" onclick="closeModal()">CHIUDI</button>
+    </div>
+</div>
+
+<script>
+    const db = new PouchDB('firehost_v3');
+    let currentUser = sessionStorage.getItem('loggedUser');
+    let currentShareId = null;
+
+    if(!currentUser) location.href="index.html";
+    document.getElementById('uDisp').innerText = currentUser;
+
+    // Apre il modale per creare o modificare
+    async function openNodeModal(id = null, name = '', checkedIds = []) {
+        try {
+            const userDoc = await db.get('user:' + currentUser);
+            const container = document.getElementById('srvChecks');
+            container.innerHTML = '';
+            
+            if(!userDoc.myServers || userDoc.myServers.length === 0) {
+                container.innerHTML = '<p style="padding:15px; color:gray; font-size:12px">Nessun server in Home. Crealo prima!</p>';
+            } else {
+                userDoc.myServers.forEach(s => {
+                    const isChecked = checkedIds.includes(s.id) ? 'checked' : '';
+                    container.innerHTML += `
+                        <label class="check-item">
+                            <input type="checkbox" class="srvCheck" value='${JSON.stringify(s)}' ${isChecked}>
+                            <span>${s.name}</span>
+                        </label>`;
+                });
+            }
+
+            document.getElementById('mTitle').innerText = id ? "Modifica Nodo" : "Crea Nodo";
+            document.getElementById('editNodeId').value = id || '';
+            document.getElementById('nodeName').value = name;
+            document.getElementById('modalNode').style.display = 'flex';
+        } catch(e) { alert("Errore database"); }
+    }
+
+    function closeModal() { document.querySelectorAll('.modal-overlay').forEach(m => m.style.display='none'); }
+
+    // Salva il nodo (nuovo o modifica)
+    async function saveNode() {
+        const name = document.getElementById('nodeName').value.trim();
+        const editId = document.getElementById('editNodeId').value;
+        const boxes = document.querySelectorAll('.srvCheck:checked');
+        
+        if(!name || boxes.length === 0) return alert("Inserisci un nome e seleziona almeno un server!");
+        const selectedServers = Array.from(boxes).map(b => JSON.parse(b.value));
+
+        try {
+            if(editId) {
+                let node = await db.get(editId);
+                node.name = name;
+                node.servers = selectedServers;
+                await db.put(node);
+            } else {
+                await db.put({
+                    _id: 'node:' + Date.now(),
+                    name: name,
+                    servers: selectedServers,
+                    owner: currentUser,
+                    authorized: [currentUser]
+                });
+            }
+            closeModal();
+            renderNodes();
+        } catch(e) { alert("Errore salvataggio!"); }
+    }
+
+    // Renderizza la griglia
+    async function renderNodes() {
+        const grid = document.getElementById('nodesGrid');
+        grid.innerHTML = '<button class="btn-add" onclick="openNodeModal()"> >> CREA NODO <<</button>';
+        
+        try {
+            const res = await db.allDocs({include_docs: true, startkey: 'node:', endkey: 'node:\uffff'});
+            res.rows.forEach(row => {
+                const n = row.doc;
+                if(n.authorized.includes(currentUser)) {
+                    const isOwner = n.owner === currentUser;
+                    const card = document.createElement('div');
+                    card.className = 'card';
+                    
+                    // Prepariamo gli ID per la funzione modifica
+                    const srvIds = JSON.stringify(n.servers.map(s => s.id));
+
+                    card.innerHTML = `
+                        <div class="dots" onclick="toggleMenu('${n._id}')">⋮</div>
+                        <div id="menu-${n._id}" class="menu">
+                            ${isOwner ? `<button onclick="openNodeModal('${n._id}', '${n.name}', ${srvIds})">Modifica</button>` : ''}
+                            ${isOwner ? `<button onclick="openShare('${n._id}')">Condividi</button>` : ''}
+                            <button onclick="deleteNode('${n._id}')" style="color:red">${isOwner ? 'Elimina' : 'Esci'}</button>
+                        </div>
+                        <h3 style="margin:0 0 15px 0; color:var(--p)">${n.name}</h3>
+                        <div style="flex-grow:1">
+                            ${n.servers.map(s => `<a href="${s.link}" target="_blank" class="srv-tag">🔗 ${s.name}</a>`).join('')}
+                        </div>
+                        <div class="member-info">
+                            <b>Proprietario:</b> ${n.owner}<br>
+                            <b>Accesso:</b> ${n.authorized.join(', ')}
+                        </div>
+                    `;
+                    grid.appendChild(card);
+                }
+            });
+        } catch(e) { }
+    }
+
+    // Condivisione
+    function openShare(id) { currentShareId = id; document.getElementById('modalShare').style.display='flex'; }
+    
+    async function executeShare() {
+        const target = document.getElementById('shareTarget').value.trim().toLowerCase();
+        if(!target) return;
+        try {
+            const node = await db.get(currentShareId);
+            if(!node.authorized.includes(target)) {
+                node.authorized.push(target);
+                await db.put(node);
+                alert("Condiviso con " + target);
+            }
+            closeModal();
+            renderNodes();
+        } catch(e) { alert("Errore"); }
+    }
+
+    // Elimina
+    async function deleteNode(id) {
+        if(!confirm("Vuoi procedere?")) return;
+        const node = await db.get(id);
+        if(node.owner === currentUser) await db.remove(node);
+        else {
+            node.authorized = node.authorized.filter(u => u !== currentUser);
+            await db.put(node);
+        }
+        renderNodes();
+    }
+
+    function toggleMenu(id) {
+        const m = document.getElementById('menu-' + id);
+        const open = m.style.display === 'block';
+        document.querySelectorAll('.menu').forEach(el => el.style.display = 'none');
+        m.style.display = open ? 'none' : 'block';
+    }
+
+    window.onclick = function(e) { if(!e.target.matches('.dots')) document.querySelectorAll('.menu').forEach(m => m.style.display='none'); }
+
+    renderNodes();
+</script>
+</body>
+</html>
